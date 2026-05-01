@@ -1,0 +1,33 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "FRA",
+      "properties": {
+        "name": "France",
+        "iso_a3": "FRA"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[2.3, 48.8], [2.4, 48.9], "..."] 
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "DEU",
+      "properties": {
+        "name": "Germany",
+        "iso_a3": "DEU"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[13.4, 52.5], "..."]
+        ]
+      }
+    }
+  ]
+}
