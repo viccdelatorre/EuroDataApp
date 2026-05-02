@@ -1,9 +1,13 @@
 'use client'
 
 import { useEffect, useRef, useState, useMemo, useCallback } from 'react'
-import { useRouter } from 'next/navigation'
 import * as d3 from 'd3'
 import * as topojson from 'topojson-client'
+
+interface CountryData {
+  country_code: string
+  country_name: string
+}
 
 interface CountryFeature {
   type: 'Feature'
@@ -13,7 +17,8 @@ interface CountryFeature {
 }
 
 interface EUMapProps {
-  selectedCountry?: string | null
+  selectedCountries?: CountryData[]
+  onToggleCountry?: (country: CountryData) => void
 }
 
 const mapNameMapping: Record<string, string> = {
@@ -25,48 +30,65 @@ const mapNameMapping: Record<string, string> = {
   'Russia': 'Russia',
 }
 
-export default function EUMap({ selectedCountry }: EUMapProps) {
+export default function EUMap({ selectedCountries = [], onToggleCountry }: EUMapProps) {
   const svgRef = useRef<SVGSVGElement>(null)
-  const router = useRouter()
   const [hoveredCountry, setHoveredCountry] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [countries, setCountries] = useState<Array<{ country_code: string, country_name: string }>>([])
+  const [countries, setCountries] = useState<CountryData[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Fetch countries
   useEffect(() => {
-    fetch('/api/countries')
-      .then(res => res.json())
-      .then(data => {
+    async function loadCountries() {
+      try {
+        const res = await fetch('/api/countries')
+        const data = await res.json()
+
+        if (!res.ok) {
+          throw new Error(data?.error || 'Failed to load countries')
+        }
+
+        if (!Array.isArray(data)) {
+          throw new Error('The countries API did not return a country list.')
+        }
+
         setCountries(data)
-        setLoading(false)
-      })
-      .catch(err => {
+      } catch (err) {
         console.error('Error fetching countries:', err)
-        setError('Failed to load countries')
+        setCountries([])
+        setError(err instanceof Error ? err.message : 'Failed to load countries')
+      } finally {
         setLoading(false)
-      })
+      }
+    }
+
+    loadCountries()
   }, [])
 
-  // Memoized mappings to avoid recalculation and make available everywhere
-  const { countryNamesSet, nameToCodeMap } = useMemo(() => {
+  const selectedCountryNames = useMemo(() => {
+    return new Set(selectedCountries.map((country) => country.country_name))
+  }, [selectedCountries])
+
+  const { countryNamesSet, nameToCountryMap } = useMemo(() => {
     const namesSet = new Set(countries.map(c => c.country_name))
-    const codeMap: Record<string, string> = {}
+    const countryMap: Record<string, CountryData> = {}
     countries.forEach(c => {
-      codeMap[c.country_name] = c.country_code
+      countryMap[c.country_name] = c
     })
-    return { countryNamesSet: namesSet, nameToCodeMap: codeMap }
+    return { countryNamesSet: namesSet, nameToCountryMap: countryMap }
   }, [countries])
 
-  // Helper to resolve map name to DB name
   const resolveCountryName = useCallback((mapName: string) => {
     if (countryNamesSet.has(mapName)) return mapName
     const mapped = mapNameMapping[mapName]
     if (mapped && countryNamesSet.has(mapped)) return mapped
     return null
-  }, [countryNamesSet]);
+  }, [countryNamesSet])
 
-  // Draw map (runs once after countries loaded)
+  function getCountryFill(countryName: string | null) {
+    if (!countryName) return '#c8d0d8'
+    return selectedCountryNames.has(countryName) ? '#54ddff' : '#c8d0d8'
+  }
+
   useEffect(() => {
     if (!svgRef.current || loading || countries.length === 0) return
 
@@ -80,7 +102,6 @@ export default function EUMap({ selectedCountry }: EUMapProps) {
       .attr('viewBox', `0 0 ${width} ${height}`)
       .attr('preserveAspectRatio', 'xMidYMid meet')
 
-    // Ocean background
     svg.append('rect')
       .attr('width', width)
       .attr('height', height)
@@ -101,7 +122,6 @@ export default function EUMap({ selectedCountry }: EUMapProps) {
 
         const pathGenerator = d3.geoPath().projection(projection)
 
-        // Background all countries
         svg
           .selectAll('path.background')
           .data(allFeatures)
@@ -112,7 +132,6 @@ export default function EUMap({ selectedCountry }: EUMapProps) {
           .attr('stroke', '#fff')
           .attr('stroke-width', 0.5)
 
-        // Filter to DB countries
         const dbFeatures = allFeatures.filter(f => {
           const mapName = f.properties?.name
           if (!mapName) return false
@@ -127,7 +146,7 @@ export default function EUMap({ selectedCountry }: EUMapProps) {
           .attr('d', pathGenerator as any)
           .attr('fill', d => {
             const resolved = resolveCountryName(d.properties?.name)
-            return resolved === selectedCountry ? '#54ddff' : '#c8d0d8'
+            return getCountryFill(resolved)
           })
           .attr('stroke', '#ffffff')
           .attr('stroke-width', 0.8)
@@ -138,17 +157,17 @@ export default function EUMap({ selectedCountry }: EUMapProps) {
             const resolved = resolveCountryName(d.properties?.name)
             setHoveredCountry(resolved)
           })
-          .on('mouseleave', function (event: any) {
-            d3.select(event.currentTarget).attr('fill', '#c8d0d8')
+          .on('mouseleave', function (event: any, d: CountryFeature) {
+            const resolved = resolveCountryName(d.properties?.name)
+            d3.select(event.currentTarget).attr('fill', getCountryFill(resolved))
             setHoveredCountry(null)
           })
           .on('click', function (event: any, d: CountryFeature) {
             const resolved = resolveCountryName(d.properties?.name)
-            const code = resolved ? nameToCodeMap[resolved] : null
-            if (code) router.push(`/country/${code}`)
+            const country = resolved ? nameToCountryMap[resolved] : null
+            if (country && onToggleCountry) onToggleCountry(country)
           })
 
-        // French Guiana label
         const guianaCoords = projection([-53.1, 3.9])
         if (guianaCoords) {
           svg.append('text')
@@ -169,18 +188,17 @@ export default function EUMap({ selectedCountry }: EUMapProps) {
       })
 
     return () => controller.abort()
-  }, [countries, loading, router, selectedCountry, resolveCountryName, nameToCodeMap])
+  }, [countries, loading, resolveCountryName, nameToCountryMap, onToggleCountry, selectedCountryNames])
 
-  // Update fill when selectedCountry changes
   useEffect(() => {
     if (!svgRef.current) return
     d3.select(svgRef.current)
       .selectAll<SVGPathElement, CountryFeature>('path.db')
       .attr('fill', d => {
         const resolved = resolveCountryName(d.properties?.name)
-        return resolved === selectedCountry ? '#54ddff' : '#c8d0d8'
+        return getCountryFill(resolved)
       })
-  }, [selectedCountry, resolveCountryName])
+  }, [selectedCountryNames, resolveCountryName])
 
   if (loading) {
     return <div style={{ padding: '2rem', textAlign: 'center', color: '#666' }}>Loading countries...</div>
@@ -202,12 +220,12 @@ export default function EUMap({ selectedCountry }: EUMapProps) {
         letterSpacing: '0.03em',
         transition: 'color 0.15s ease',
       }}>
-        {hoveredCountry ? `${hoveredCountry} — click to explore` : 'Hover over a country'}
+        {hoveredCountry ? `${hoveredCountry} — click to select` : 'Hover over a country'}
       </div>
 
       <svg
         ref={svgRef}
-        aria-label="Interactive map of European Union member states"
+        aria-label="Interactive map of European countries"
         style={{
           border: '1px solid #ebebeb',
           borderRadius: 12,
@@ -223,7 +241,7 @@ export default function EUMap({ selectedCountry }: EUMapProps) {
         textAlign: 'center',
         letterSpacing: '0.05em',
       }}>
-        Database countries · Click any country for detailed statistics
+        Database countries · Click countries to select them for comparison
       </p>
     </div>
   )
