@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, useMemo } from 'react'
+import { useEffect, useRef, useState, useMemo, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import * as d3 from 'd3'
 import * as topojson from 'topojson-client'
@@ -59,12 +59,12 @@ export default function EUMap({ selectedCountry }: EUMapProps) {
   }, [countries])
 
   // Helper to resolve map name to DB name
-  const resolveCountryName = (mapName: string) => {
+  const resolveCountryName = useCallback((mapName: string) => {
     if (countryNamesSet.has(mapName)) return mapName
     const mapped = mapNameMapping[mapName]
     if (mapped && countryNamesSet.has(mapped)) return mapped
     return null
-  }
+  }, [countryNamesSet]);
 
   // Draw map (runs once after countries loaded)
   useEffect(() => {

@@ -89,6 +89,38 @@ function YearSelector({
   );
 }
 
+// Chart Attribute Selector
+function ChartKeySelector({
+  columns,
+  selectedKey,
+  onChange,
+}: {
+  columns: Array<{ key: string; label: string }>;
+  selectedKey: string;
+  onChange: (key: string) => void;
+}) {
+  const chartableColumns = columns.filter((col) => col.key !== 'year_value');
+  return (
+    <div className="flex items-center gap-2">
+      <label htmlFor="chart-key-select" className="text-sm font-medium text-slate-600">
+        Chart Field:
+      </label>
+      <select
+        id="chart-key-select"
+        value={selectedKey}
+        onChange={(e) => onChange(e.target.value)}
+        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+      >
+        {chartableColumns.map((col) => (
+          <option key={col.key} value={col.key}>
+            {col.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 //categoryConfig without hardcoded titles - titles are generated from slugs
 const categoryConfig: Record<string, {
   table: string;
@@ -146,7 +178,8 @@ function prepareChartData(data: any[], chartKey: string) {
   return data.map((row) => ({
     year: row.year_value,
     value: row[chartKey],
-  }));
+  }))
+  .filter((row) => row.value !== null && row.value !== undefined);
 }
 
 export default function CountryCategoryPage({ params }: PageProps) {
@@ -158,6 +191,7 @@ export default function CountryCategoryPage({ params }: PageProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedYear, setSelectedYear] = useState<string>('');
+  const [selectedChartKey, setSelectedChartKey] = useState<string>('');
 
   const config = categoryConfig[slug];
   if (!config) {
@@ -165,8 +199,10 @@ export default function CountryCategoryPage({ params }: PageProps) {
     return null;
   }
 
-  // Extract available years from data
-  const availableYears = [...new Set(data.map((d) => d.year_value).filter(Boolean))].sort();
+  const activeChartKey = selectedChartKey || config.chartKey;
+  const availableYears = [...new Set(data.map((d) => d.year_value).filter(Boolean))].sort(); // Extract available years from data
+  const chartData = prepareChartData(data, activeChartKey);
+  const activeChartLabel = config.columns.find((c) => c.key === activeChartKey)?.label ?? activeChartKey;
 
   useEffect(() => {
     async function fetchData() {
@@ -207,8 +243,6 @@ export default function CountryCategoryPage({ params }: PageProps) {
     fetchData();
   }, [code, slug, selectedYear, config.table]);
 
-  const chartData = prepareChartData(data, config.chartKey);
-
   if (loading) {
     return (
       <main className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 py-12">
@@ -235,13 +269,18 @@ export default function CountryCategoryPage({ params }: PageProps) {
           </h1>
           <p className="text-slate-600 mt-2">{config.description}</p>
 
-          {/* Year Selector */}
+          {/* Selectors */}
           {data.length > 0 && (
-            <div className="mt-4">
+            <div className="mt-4 flex flex-wrap items-center gap-4">
               <YearSelector 
                 availableYears={availableYears} 
                 selectedYear={selectedYear} 
                 onChange={setSelectedYear} 
+              />
+              <ChartKeySelector
+                columns={config.columns}
+                selectedKey={activeChartKey}
+                onChange={setSelectedChartKey}
               />
             </div>
           )}
@@ -253,14 +292,36 @@ export default function CountryCategoryPage({ params }: PageProps) {
           ) : (
             <>
               {/* Chart */}
-              <div className="mt-8 h-80">
+              <div className="mt-8 h-80 min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartData}>
+                  <LineChart 
+                    data={chartData}
+                    key={`${activeChartKey}-${selectedYear}`}
+                    margin={{ top: 5, right: 20, left: 10, bottom: 5 }}
+                  >
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="year" />
-                    <YAxis />
-                    <Tooltip />
-                    <Line type="monotone" dataKey="value" stroke="#2563eb" strokeWidth={2} />
+                    <YAxis 
+                      width={70}
+                      tickFormatter={(value) =>
+                        Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 })
+                      }
+                    />
+                    <Tooltip 
+                      formatter={(value) => [
+                        Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 }),
+                        activeChartLabel,
+                      ]} 
+                    />
+                    <Line type="monotone"
+                      dataKey="value"
+                      stroke="#2563eb"
+                      strokeWidth={2}
+                      dot={false}
+                      isAnimationActive={true}
+                      animationDuration={600}
+                      animationEasing="ease-in-out"
+                    />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
